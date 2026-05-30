@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# hypr-winp — Display mode switcher for Hyprland (like Win+P on Windows)
+#
+# Shows a menu to switch between: Extend, Main only, Second only, Mirror.
+# Detects connected monitors dynamically — no hardcoded names or resolutions.
+# Compatible with Omarchy 3 (legacy .conf) and Omarchy 4+ (Lua config).
+#
+# Developed and tested on Omarchy 4. Should work on any Hyprland setup.
+#
+# INSTALL
+#   cp hypr-winp ~/.local/bin/hypr-winp
+#   chmod +x ~/.local/bin/hypr-winp
+#
+# KEYBINDING — Omarchy 4+ (bindings.lua)
+#   o.bind("SUPER + P", "Display layout", "hypr-winp")
+#
+# KEYBINDING — Omarchy 3 / vanilla Hyprland (hyprland.conf)
+#   bind = SUPER, P, exec, hypr-winp
+#
+# REQUIREMENTS
+#   hyprctl, notify-send, python3
+#   menu picker: walker (default on Omarchy), wofi, rofi, or fuzzel
+
+set -euo pipefail
+
+# ── Menu picker (tries common Hyprland pickers in order) ─────────────────────
+pick_menu() {
+    local placeholder="${1:-Display mode...}"
+    if command -v walker &>/dev/null; then
+        walker --dmenu --placeholder "$placeholder" --width 500 --nosearch
+    elif command -v wofi &>/dev/null; then
+        wofi --dmenu --prompt "$placeholder"
+    elif command -v rofi &>/dev/null; then
+        rofi -dmenu -p "$placeholder"
+    elif command -v fuzzel &>/dev/null; then
+        fuzzel --dmenu --prompt "$placeholder"
+    else
+        notify-send "hypr-winp" "No menu picker found. Install walker, wofi, rofi, or fuzzel." -t 4000
+        exit 1
+    fi
+}
+
+# ── Detect Hyprland config format ────────────────────────────────────────────
+# Omarchy 4+ uses Lua-based Hyprland config (.lua files).
+# Omarchy 3 and older use the legacy .conf format.
+# hyprctl keyword only works with .conf; hyprctl eval (Lua) only with 4+.
+HYPR_LUA=false
+[ -f "$HOME/.config/hypr/hyprland.lua" ] && HYPR_LUA=true
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+disable_monitor() {
+    local name="$1"
+    if [ "$HYPR_LUA" = true ]; then
+        hyprctl -q eval "hl.monitor({output='${name}', disabled=true})"
+    else
+        hyprctl -q keyword monitor "${name},disable"
+    fi
+}
+
+mirror_monitor() {
+    local secondary="$1" mode="$2" primary="$3"
+    if [ "$HYPR_LUA" = true ]; then
+        hyprctl -q eval "hl.monitor({output='${secondary}', mode='${mode}', position='0x0', scale=1, mirror='${primary}'})"
+    else
+        hyprctl -q keyword monitor "${secondary},${mode},0x0,1,mirror,${primary}"
+    fi
+}
+
+# ── Detect connected monitors ─────────────────────────────────────────────────
+# `hyprctl monitors all` includes disabled monitors, so we always see the full list.
+MONITORS_JSON=$(hyprctl monitors all -j)
+
+MONITOR_INFO=$(echo "$MONITORS_JSON" | python3 -c "
+import sys, json
+monitors = json.load(sys.stdin)
+for m in monitors:
+    # Prefer current resolution; fall back to first available mode for disabled monitors.
+    if not m['disabled'] and m['width'] > 0:
+        mode = f\"{m['width']}x{m['height']}@{m['refreshRate']:.2f}Hz\"
+    elif m.get('availableModes'):
+        mode = m['availableModes'][0]
+    else:
+        mode = 'preferred'
+    print(f\"{m['name']}|{m.get('model', m['name'])}|{mode}\")
+")
+
+MONITOR_COUNT=$(echo "$MONITOR_INFO" | wc -l)
+
+if [ "$MONITOR_COUNT" -lt 2 ]; then
+    notify-send "hypr-winp" "Only one monitor detected. Connect another display to switch modes." -t 3000
+    exit 0
+fi
+
+PRIMARY_NAME=$(echo   "$MONITOR_INFO" | sed -n '1p' | cut -d'|' -f1)
+PRIMARY_MODEL=$(echo  "$MONITOR_INFO" | sed -n '1p' | cut -d'|' -f2)
+PRIMARY_MODE=$(echo   "$MONITOR_INFO" | sed -n '1p' | cut -d'|' -f3)
+
+SECONDARY_NAME=$(echo  "$MONITOR_INFO" | sed -n '2p' | cut -d'|' -f1)
+SECONDARY_MODEL=$(echo "$MONITOR_INFO" | sed -n '2p' | cut -d'|' -f2)
+
+# ── Menu ──────────────────────────────────────────────────────────────────────
+MENU_INPUT=$(printf \
+    "Extend — use both screens\nMain only — %s\nSecond only — %s\nMirror — duplicate screens" \
+    "$PRIMARY_MODEL" "$SECONDARY_MODEL")
+
+CHOICE=$(echo "$MENU_INPUT" | pick_menu "Display mode..." || true)
+
+[ -z "$CHOICE" ] && exit 0
+
+# ── Apply ─────────────────────────────────────────────────────────────────────
+case "$CHOICE" in
+    "Extend"*)
+        # Reload re-reads the user's monitor config, restoring all screens.
+        hyprctl -q reload
+        notify-send "hypr-winp" "Extended: both screens active" -t 2000
+        ;;
+
+    "Main only"*)
+        disable_monitor "$SECONDARY_NAME"
+        notify-send "hypr-winp" "Main only: ${PRIMARY_MODEL} (${SECONDARY_MODEL} off)" -t 2000
+        ;;
+
+    "Second only"*)
+        disable_monitor "$PRIMARY_NAME"
+        notify-send "hypr-winp" "Second only: ${SECONDARY_MODEL} (${PRIMARY_MODEL} off)" -t 2000
+        ;;
+
+    "Mirror"*)
+        mirror_monitor "$SECONDARY_NAME" "$PRIMARY_MODE" "$PRIMARY_NAME"
+        notify-send "hypr-winp" "Mirror: ${SECONDARY_MODEL} duplicates ${PRIMARY_MODEL}" -t 2000
+        ;;
+esac
