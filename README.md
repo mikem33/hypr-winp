@@ -6,12 +6,13 @@ Developed and tested on [Omarchy 4](https://omarchy.org). Should work on any Hyp
 
 ## Modes
 
-| Mode | Description |
-|---|---|
-| **Extend** | Both screens active (restores your configured layout) |
-| **Main only** | Disables the secondary monitor |
-| **Second only** | Disables the primary monitor |
-| **Mirror** | Secondary screen duplicates the primary |
+| Mode | When shown | Description |
+|---|---|---|
+| **Extend** | Always | All screens active (restores your configured layout) |
+| **Main only** | Always | Only the primary monitor (id:0) stays on; all others off |
+| **Second only** | 2 monitors | Only the secondary stays on; primary off |
+| **Only — \<name\>** | 3+ monitors | One entry per secondary; keeps that screen on, all others off |
+| **Mirror** | Always | All secondary screens duplicate the primary |
 
 ## Requirements
 
@@ -59,6 +60,8 @@ bind = SUPER, P, exec, hypr-winp
 ## How it works
 
 - Detects all connected monitors at runtime via `hyprctl monitors all` — nothing is hardcoded.
+- The **primary monitor** is always the one with `id:0` (the first monitor Hyprland assigns, where workspace 1 lives by default).
 - Automatically detects whether you're running Omarchy 4+ (Lua) or an older `.conf`-based config and uses the appropriate `hyprctl` command.
-- **Extend** restores monitors by calling `hyprctl reload`, which re-reads your own config.
-- All other modes apply changes live without touching any config files.
+- **Extend** restores all monitors by calling `hyprctl reload`, which re-reads your own config, and saves a position cache to `/tmp/hypr-winp-state`.
+- **Single-monitor modes** use the cache to re-enable specific monitors at their exact position without a full reload — no visual flash. Falls back to reload only on the very first run before Extend has been used.
+- All changes are live and temporary; a `hyprctl reload` (or choosing Extend) always restores your full configured layout.
