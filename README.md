@@ -65,3 +65,4 @@ bind = SUPER, P, exec, hypr-winp
 - **Extend** restores all monitors by calling `hyprctl reload`, which re-reads your own config, and saves a position cache to `/tmp/hypr-winp-state`.
 - **Single-monitor modes** use the cache to re-enable specific monitors at their exact position without a full reload — no visual flash. Falls back to reload only on the very first run before Extend has been used.
 - All changes are live and temporary; a `hyprctl reload` (or choosing Extend) always restores your full configured layout.
+- Its notifications are short-lived and sent as **transient** under the app name "Hypr WinP", so notification daemons that honour the hint (mako, swaync, …) show them without keeping them in their history.

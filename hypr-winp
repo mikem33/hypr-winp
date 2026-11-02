@@ -28,6 +28,13 @@ set -euo pipefail
 
 STATE_FILE="/tmp/hypr-winp-state"
 
+# ── Notifications: short-lived, under their own app name, and marked transient so
+#    notification daemons (mako, swaync, ...) don't keep them in their history ─────
+notify() {
+    local body="$1" ms="${2:-2000}"
+    notify-send -a "Hypr WinP" -h int:transient:1 -t "$ms" "Hypr WinP" "$body"
+}
+
 # ── Menu picker (tries common Hyprland pickers in order) ─────────────────────
 pick_menu() {
     local placeholder="${1:-Display mode...}"
@@ -40,7 +47,7 @@ pick_menu() {
     elif command -v fuzzel &>/dev/null; then
         fuzzel --dmenu --prompt "$placeholder"
     else
-        notify-send "Hypr WinP" "No menu picker found. Install walker, wofi, rofi, or fuzzel." -t 4000
+        notify "No menu picker found. Install walker, wofi, rofi, or fuzzel." 4000
         exit 1
     fi
 }
@@ -140,7 +147,7 @@ for m in monitors:
 MONITOR_COUNT=$(echo "$MONITOR_INFO" | wc -l)
 
 if [ "$MONITOR_COUNT" -lt 2 ]; then
-    notify-send "Hypr WinP" "Only one monitor detected. Connect another display to switch modes." -t 3000
+    notify "Only one monitor detected. Connect another display to switch modes." 3000
     exit 0
 fi
 
@@ -172,24 +179,24 @@ case "$CHOICE" in
     "Extend"*)
         hyprctl -q reload
         save_state
-        notify-send "Hypr WinP" "Extended: all screens active" -t 2000
+        notify "Extended: all screens active" 2000
         ;;
 
     "Main only"*)
         apply_only "$PRIMARY_NAME"
-        notify-send "Hypr WinP" "Main only: ${PRIMARY_MODEL}" -t 2000
+        notify "Main only: ${PRIMARY_MODEL}" 2000
         ;;
 
     "Second only"*)
         apply_only "$SEC_NAME"
-        notify-send "Hypr WinP" "Second only: ${SEC_MODEL} (${PRIMARY_MODEL} off)" -t 2000
+        notify "Second only: ${SEC_MODEL} (${PRIMARY_MODEL} off)" 2000
         ;;
 
     "Only — "*)
         CHOSEN_MODEL="${CHOICE#Only — }"
         CHOSEN_NAME=$(echo "$MONITOR_INFO" | awk -F'|' -v m="$CHOSEN_MODEL" '$2==m{print $1; exit}')
         apply_only "$CHOSEN_NAME"
-        notify-send "Hypr WinP" "Only: ${CHOSEN_MODEL} (all others off)" -t 2000
+        notify "Only: ${CHOSEN_MODEL} (all others off)" 2000
         ;;
 
     "Mirror"*)
@@ -201,6 +208,6 @@ case "$CHOICE" in
         while IFS= read -r name; do
             mirror_monitor "$name" "$PRIMARY_MODE" "$PRIMARY_NAME"
         done < <(echo "$MONITOR_INFO" | tail -n +2 | cut -d'|' -f1)
-        notify-send "Hypr WinP" "Mirror: all screens duplicate ${PRIMARY_MODEL}" -t 2000
+        notify "Mirror: all screens duplicate ${PRIMARY_MODEL}" 2000
         ;;
 esac
